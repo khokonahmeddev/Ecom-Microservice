@@ -1,0 +1,45 @@
+version: '3.8'
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: product-service-app
+    restart: unless-stopped
+    working_dir: /var/www/html
+    volumes:
+      - .:/var/www/html
+    networks:
+      - product-network
+
+  nginx:
+    image: nginx:alpine
+    container_name: product-service-nginx
+    restart: unless-stopped
+    ports:
+      - "8000:80"
+    volumes:
+      - .:/var/www/html
+      - ./docker/nginx:/etc/nginx/conf.d/
+    networks:
+      - product-network
+    depends_on:
+      - app
+
+  db:
+    image: postgres:15
+    container_name: product-service-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-laravel}
+      POSTGRES_USER: ${DB_USERNAME:-laravel}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-secret}
+    volumes:
+      - ./docker/dbdata:/var/lib/postgresql/data
+    networks:
+      - product-network
+
+networks:
+  product-network:
+    driver: bridge
