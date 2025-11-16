@@ -1,0 +1,6 @@
+@MicroEcom.Orders_HostAddress = http://localhost:5107
+
+GET {{MicroEcom.Orders_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

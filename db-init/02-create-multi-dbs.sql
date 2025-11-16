@@ -1,0 +1,72 @@
+-- Create separate databases for each service (idempotent)
+CREATE DATABASE IF NOT EXISTS `orders_db` DEFAULT CHARACTER SET = 'utf8mb4' COLLATE = 'utf8mb4_unicode_ci';
+CREATE DATABASE IF NOT EXISTS `inventory_db` DEFAULT CHARACTER SET = 'utf8mb4' COLLATE = 'utf8mb4_unicode_ci';
+CREATE DATABASE IF NOT EXISTS `customers_db` DEFAULT CHARACTER SET = 'utf8mb4' COLLATE = 'utf8mb4_unicode_ci';
+CREATE DATABASE IF NOT EXISTS `products_db` DEFAULT CHARACTER SET = 'utf8mb4' COLLATE = 'utf8mb4_unicode_ci';
+CREATE DATABASE IF NOT EXISTS `email_db` DEFAULT CHARACTER SET = 'utf8mb4' COLLATE = 'utf8mb4_unicode_ci';
+
+-- Orders table
+USE `orders_db`;
+CREATE TABLE IF NOT EXISTS `Orders` (
+  `Id` INT AUTO_INCREMENT PRIMARY KEY,
+  `InvoiceNumber` VARCHAR(100) UNIQUE,
+  `GrandTotal` DECIMAL(10,2) NOT NULL,
+  `ProductId` INT NOT NULL,
+  `CustomerId` INT NOT NULL,
+  `OrderStatus` TINYINT(1) DEFAULT 0,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+-- Inventory table
+USE `inventory_db`;
+CREATE TABLE IF NOT EXISTS `inventory_item` (
+  `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `product_id` BIGINT NOT NULL,
+  `quantity` INT NOT NULL DEFAULT 0,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+-- Customers
+USE `customers_db`;
+CREATE TABLE IF NOT EXISTS `customers` (
+  `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `name` VARCHAR(255) NOT NULL,
+  `email` VARCHAR(255) UNIQUE NOT NULL,
+  `phone` VARCHAR(20),
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+-- Products
+USE `products_db`;
+CREATE TABLE IF NOT EXISTS `products` (
+  `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `name` VARCHAR(255) NOT NULL,
+  `description` TEXT,
+  `price` DECIMAL(10,2) NOT NULL,
+  `sku` VARCHAR(100) UNIQUE,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+-- Email logs
+USE `email_db`;
+CREATE TABLE IF NOT EXISTS `email_logs` (
+  `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `recipient` VARCHAR(255) NOT NULL,
+  `subject` VARCHAR(255) NOT NULL,
+  `status` VARCHAR(50),
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+-- Grants for appuser (idempotent)
+CREATE USER IF NOT EXISTS 'appuser'@'%' IDENTIFIED BY 'apppass';
+GRANT ALL PRIVILEGES ON `orders_db`.* TO 'appuser'@'%';
+GRANT ALL PRIVILEGES ON `inventory_db`.* TO 'appuser'@'%';
+GRANT ALL PRIVILEGES ON `customers_db`.* TO 'appuser'@'%';
+GRANT ALL PRIVILEGES ON `products_db`.* TO 'appuser'@'%';
+GRANT ALL PRIVILEGES ON `email_db`.* TO 'appuser'@'%';
+FLUSH PRIVILEGES;

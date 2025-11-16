@@ -1,0 +1,228 @@
+services:
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: microecom-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: rabbitmq-diagnostics -q ping
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+
+  mariadb:
+    image: mariadb:latest
+    container_name: microecom-db
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpass
+      MYSQL_USER: appuser
+      MYSQL_PASSWORD: apppass
+      MYSQL_DATABASE: microecom
+    volumes:
+      - microecom-db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "ss -ltn | grep -q ':3306 ' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - default
+
+  eureka-server:
+    build:
+      context: ./eureka-server
+      dockerfile: Dockerfile
+    container_name: microecom-eureka
+    ports:
+      - "8761:8761"
+    environment:
+      - SPRING_CLOUD_COMPATIBILITY_VERIFIER_ENABLED=false
+    healthcheck:
+      test: curl -f http://localhost:8761/eureka/apps || exit 1
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+    depends_on:
+      - rabbitmq
+
+  inventory:
+    build:
+      context: ./inventory
+      dockerfile: Dockerfile
+    container_name: microecom-inventory
+    ports:
+      - "8080:8080"
+    environment:
+      - SPRING_RABBITMQ_HOST=rabbitmq
+      - SPRING_RABBITMQ_PORT=5672
+      - SPRING_CLOUD_COMPATIBILITY_VERIFIER_ENABLED=false
+      # override datasource to use its own database
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mariadb:3306/inventory_db?allowPublicKeyRetrieval=true&useSSL=false
+      - SPRING_DATASOURCE_USERNAME=appuser
+      - SPRING_DATASOURCE_PASSWORD=apppass
+      # datasource is configured inside the service application.properties to use MariaDB
+    volumes:
+      - ./inventory/data:/data
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+      mariadb:
+        condition: service_healthy
+
+  orders:
+    build:
+      context: ./orders
+      dockerfile: Dockerfile
+    container_name: microecom-orders
+    ports:
+      - "5001:80"
+    environment:
+      - RabbitMQ__Host=rabbitmq
+      - EUREKA__CLIENT__SERVICEURL__DEFAULTZONE=http://eureka-server:8761/eureka/
+      - SERVICE_HOST=orders
+      - ConnectionStrings__DefaultConnection=Server=mariadb;Database=orders_db;Uid=appuser;Pwd=apppass;
+      - ASPNETCORE_URLS=http://+:80
+    volumes:
+      - ./orders/data:/data
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+      mariadb:
+        condition: service_healthy
+
+  api-gateway:
+    build:
+      context: ./api-gateway
+      dockerfile: Dockerfile
+    container_name: microecom-gateway
+    ports:
+      - "9000:9000"
+    environment:
+      - SPRING_CLOUD_EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka-server:8761/eureka/
+      - SPRING_CLOUD_COMPATIBILITY_VERIFIER_ENABLED=false
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+      inventory:
+        condition: service_started
+      orders:
+        condition: service_started
+
+  customer-service:
+    build:
+      context: ./customer-service
+      dockerfile: Dockerfile
+    container_name: microecom-customer
+    ports:
+      - "8101:9000"
+    environment:
+      - APP_ENV=local
+      - APP_DEBUG=true
+      - RABBITMQ_HOST=rabbitmq
+      # point this Laravel service to its own DB inside the single MariaDB instance
+      - DB_CONNECTION=mysql
+      - DB_HOST=mariadb
+      - DB_PORT=3306
+      - DB_DATABASE=customers_db
+      - DB_USERNAME=appuser
+      - DB_PASSWORD=apppass
+    volumes:
+      - ./customer-service:/var/www
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  product-service:
+    build:
+      context: ./product-service
+      dockerfile: Dockerfile
+    container_name: microecom-product
+    ports:
+      - "8102:9000"
+    environment:
+      - APP_ENV=local
+      - APP_DEBUG=true
+      - RABBITMQ_HOST=rabbitmq
+      - DB_CONNECTION=mysql
+      - DB_HOST=mariadb
+      - DB_PORT=3306
+      - DB_DATABASE=products_db
+      - DB_USERNAME=appuser
+      - DB_PASSWORD=apppass
+    volumes:
+      - ./product-service:/var/www/html
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  email-service:
+    build:
+      context: ./email-service
+      dockerfile: Dockerfile
+    container_name: microecom-email
+    ports:
+      - "8103:9000"
+    environment:
+      - APP_ENV=local
+      - APP_DEBUG=true
+      - RABBITMQ_HOST=rabbitmq
+      - DB_CONNECTION=mysql
+      - DB_HOST=mariadb
+      - DB_PORT=3306
+      - DB_DATABASE=email_db
+      - DB_USERNAME=appuser
+      - DB_PASSWORD=apppass
+    volumes:
+      - ./email-service:/var/www
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  frontend:
+    image: node:20-slim
+    container_name: microecom-frontend
+    working_dir: /usr/src/app
+    ports:
+      - "5173:5173"
+    environment:
+      - NODE_ENV=development
+      - CHOKIDAR_USEPOLLING=true
+      - VITE_HOST=0.0.0.0
+      - VITE_PORT=5173
+    volumes:
+      - ./frontend:/usr/src/app
+      - /usr/src/app/node_modules
+    command: sh -c "npm install --no-audit --no-fund && npm run dev"
+    depends_on:
+      - api-gateway
+
+  phpmyadmin:
+    image: phpmyadmin:latest
+    container_name: microecom-phpmyadmin
+    ports:
+      - "8081:80"
+    environment:
+      PMA_HOST: mariadb
+      PMA_USER: root
+      PMA_PASSWORD: rootpass
+    depends_on:
+      - mariadb
+
+networks:
+  default:
+    name: microecom-net
+
+volumes:
+  microecom-db-data:

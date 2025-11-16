@@ -1,7 +1,7 @@
-# Use the official PHP image with FPM
+# Use the official PHP image with FPM as base
 FROM php:8.2-fpm
 
-# Install system dependencies
+# Install system dependencies including nginx and supervisor
 RUN apt-get update && apt-get install -y \
     git \
     curl \
@@ -11,7 +11,8 @@ RUN apt-get update && apt-get install -y \
     zip \
     unzip \
     libzip-dev \
-    supervisor
+    supervisor \
+    nginx
 
 # Clear cache
 RUN apt-get clean && rm -rf /var/lib/apt/lists/*
@@ -31,10 +32,27 @@ COPY . /var/www
 # Install dependencies
 RUN composer install --no-interaction --optimize-autoloader --no-dev
 
-# Set permissions
-RUN chown -R www-data:www-data /var/www/storage /var/www/bootstrap/cache
+# Set permissions for vendor and application directories
+RUN chown -R www-data:www-data /var/www/storage /var/www/bootstrap/cache /var/www/vendor || true
+RUN chmod -R 755 /var/www/vendor || true
 RUN chmod -R 775 /var/www/storage /var/www/bootstrap/cache
 
-# Expose port 9000 and start php-fpm server
+# Copy nginx configuration
+COPY docker/nginx/default.conf /etc/nginx/sites-available/default
+
+# Copy supervisor configuration
+COPY docker/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
+
+# Copy and use custom PHP-FPM configuration
+COPY docker/php/www.conf /usr/local/etc/php-fpm.d/www.conf
+# Remove any default docker php-fpm pool file that forces listen=9000
+RUN rm -f /usr/local/etc/php-fpm.d/zz-docker.conf || true
+
+# Create nginx log directory
+RUN mkdir -p /var/log/nginx
+# Ensure php-fpm runtime socket directory exists and has correct ownership
+RUN mkdir -p /var/run/php && chown -R www-data:www-data /var/run/php
+
+# Expose port 9000 (nginx) and start supervisor (manages both nginx and php-fpm)
 EXPOSE 9000
-CMD ["php-fpm"]
+CMD ["/usr/bin/supervisord", "-c", "/etc/supervisor/conf.d/supervisord.conf"]

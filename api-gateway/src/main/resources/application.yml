@@ -1,0 +1,58 @@
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      routes:
+        - id: inventory-service
+          uri: lb://inventory
+          predicates:
+            - Path=/inventory/**
+          
+        - id: orders-service
+          uri: lb://orders
+          predicates:
+            # Match both the exact /orders path
+            - Path=/orders
+            # And any subpaths under /orders
+            - Path=/orders/**
+          # Do not strip the first path segment for orders so requests to /orders
+          # are forwarded as-is to the orders service (avoid /orders/orders).
+
+        - id: customer-service
+          uri: http://customer-service:9000
+          predicates:
+            - Path=/customers/**
+          filters:
+            - StripPrefix=1
+        - id: product-service
+          uri: http://product-service:9000
+          predicates:
+            - Path=/products/**
+          filters:
+            - StripPrefix=1
+        - id: email-service
+          uri: http://email-service:9000
+          predicates:
+            - Path=/emails/**
+          filters:
+            - StripPrefix=1
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://eureka-server:8761/eureka/
+  instance:
+    prefer-ip-address: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: always
+
+server:
+  port: 9000
